@@ -18,7 +18,13 @@ Import a file, select it in the library, and use it as your wallpaper.
 - Pauses when covered, asleep, too hot or in macOS Low Power Mode. Library preview shares the existing player.
 - Keeps your files and library on your Mac. No accounts, analytics or cloud rendering.
 
-The interface supports **English and Italian**. Choose the language in Settings.
+The interface supports **English and Italian**. Choose the language in Settings. [Italian settings screenshot](Resources/loopdesk-it.png).
+
+## Download
+
+[LoopDesk 0.1.0 for Apple Silicon](https://github.com/Dvlce/LoopDesk/releases/download/v0.1.0/LoopDesk-0.1.0-macOS-arm64.zip)
+
+This is an experimental, ad-hoc-signed build, without Developer ID notarization. macOS may block a downloaded copy; building from source is recommended. Intel Macs can build from source, but have not been tested.
 
 ## Build and run
 

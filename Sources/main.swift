@@ -43,6 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         if let language = argument("--language") { store.setLanguage(language) }
+        if CommandLine.arguments.contains("--enable-login") {
+            do { try SMAppService.mainApp.register() } catch {
+                store.errorMessage = error.localizedDescription
+            }
+        }
         engine = PlaybackEngine(store: store, noWallpaper: CommandLine.arguments.contains("--no-wallpaper"))
         engine.galleryVisible = { [weak self] in self?.window?.isVisible == true && NSApp.isActive }
         store.onChange = { [weak self] in
