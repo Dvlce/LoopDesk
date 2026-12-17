@@ -3,27 +3,6 @@ import AppKit
 import ObjectiveC
 import QuartzCore
 
-// Adapted from Phosphene's MIT-licensed remote video layer setup.
-private func configureRemoteVideo(_ layer: AVSampleBufferDisplayLayer) {
-    layer.isOpaque = true
-    let selector = NSSelectorFromString("_setDisallowsVideoLayerDisplayCompositing:")
-    if layer.responds(to: selector),
-        let implementation = class_getMethodImplementation(type(of: layer), selector)
-    {
-        typealias Setter = @convention(c) (AnyObject, Selector, ObjCBool) -> Void
-        unsafeBitCast(implementation, to: Setter.self)(layer, selector, true)
-    }
-    var timebase: CMTimebase?
-    if CMTimebaseCreateWithSourceClock(
-        allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase)
-        == noErr, let timebase
-    {
-        CMTimebaseSetTime(timebase, time: CMClockGetTime(CMClockGetHostTimeClock()))
-        CMTimebaseSetRate(timebase, rate: 1)
-        layer.controlTimebase = timebase
-    }
-}
-
 /// Native playback on the remote surface hosted by macOS.
 /// The presentation mode never resets or seeks this player.
 final class VideoSurface {
@@ -32,6 +11,8 @@ final class VideoSurface {
     private let session: URLSession
     private let videoLayer = AVSampleBufferDisplayLayer()
     private var layers: [UInt32: AVSampleBufferDisplayLayer] = [:]
+    private var sinks: [UInt32: VideoSink] = [:]
+    private var wasActive = false
     private let pump = FramePump()
     private var frameReady = false
     private var renderedFrames = 0
@@ -53,7 +34,7 @@ final class VideoSurface {
         self.root = root
         self.contextID = contextID
         self.session = session
-        configureRemoteVideo(videoLayer)
+        sinks[contextID] = VideoSink(layer: videoLayer)
         videoLayer.frame = root.bounds
         videoLayer.contentsScale = root.contentsScale
         videoLayer.videoGravity = .resizeAspectFill
@@ -64,24 +45,26 @@ final class VideoSurface {
     }
     func attach(root: CALayer, contextID: UInt32) {
         let layer = AVSampleBufferDisplayLayer()
-        configureRemoteVideo(layer)
+        let sink = VideoSink(layer: layer)
+        sinks[contextID] = sink
         layer.frame = root.bounds
         layer.contentsScale = root.contentsScale
         layer.videoGravity = fit ? .resizeAspect : .resizeAspectFill
         root.addSublayer(layer)
         layers[contextID] = layer
-        if let sample = recentSamples.last { layer.enqueue(sample) }
+        if let sample = recentSamples.last { sink.enqueue(sample) }
     }
     private func display(_ sample: CMSampleBuffer) {
         recentSamples.append(sample)
         if recentSamples.count > 3 { recentSamples.removeFirst() }
         frameReady = true
         renderedFrames += 1
-        for layer in layers.values {
-            if layer.status == .failed { layer.flush() }
-            if layer.isReadyForMoreMediaData { layer.enqueue(sample) }
-        }
+        for sink in sinks.values { sink.enqueue(sample) }
     }
+    func restoreSurfaces() {
+        for sink in sinks.values { sink.restore() }
+    }
+
     func refresh() {
         guard !pending else { return }
         pending = true
@@ -158,6 +141,9 @@ final class VideoSurface {
         let rate: Float = requested.isFinite ? max(0.25, min(1, requested)) : 1
         if active, !switching, let player, abs(player.rate - rate) > 0.001 { player.rate = rate }
         if !active, player?.rate != 0 { player?.pause() }
+        if active && !wasActive { restoreSurfaces() }
+        wasActive = active
+        for sink in sinks.values { sink.checkHealth() }
         pump.setActive(active && !switching, fps: (state["maxFPS"] as? Double) ?? 120)
         publish()
     }
@@ -229,7 +215,7 @@ final class VideoSurface {
     private func publish() {
         let current = player?.currentTime().seconds ?? 0
         let value: [String: Any] = [
-            "rendererVersion": 2,
+            "rendererVersion": 3,
             "pid": getpid(), "contextID": contextID, "desktopContextID": desktopContextID,
             "frameCount": renderedFrames, "presentationMode": SurfaceState.mode,
             "identity": identity,
@@ -253,6 +239,7 @@ final class VideoSurface {
                 $0[String($1.key)] = $1.value
             },
             "sourceIOSurface": pump.surfaceBacked,
+            "sinks": sinks.reduce(into: [String: Any]()) { $0[String($1.key)] = $1.value.diagnostics },
         ]
         if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
             let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

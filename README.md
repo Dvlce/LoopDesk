@@ -24,7 +24,7 @@ The interface supports **English and Italian**. Choose the language in Settings.
 
 ## Download
 
-[LoopDesk 0.1.2 for Apple Silicon](https://github.com/Dvlce/LoopDesk/releases/download/v0.1.2/LoopDesk-0.1.2-macOS-arm64.zip)
+[LoopDesk 0.1.3 for Apple Silicon](https://github.com/Dvlce/LoopDesk/releases/download/v0.1.3/LoopDesk-0.1.3-macOS-arm64.zip)
 
 This is an experimental, ad-hoc-signed build, without Developer ID notarization. macOS may block a downloaded copy; building from source is recommended. Intel Macs can build from source, but have not been tested.
 
@@ -65,6 +65,8 @@ Existing HEVC video is reused. Conversion and creation of a battery variant can 
 
 The provider downloads a selected file over loopback once and then plays its local copy. A small control request is polled every few seconds; there is no stream of JPEG screenshots or continuously running 3D engine. The wallpaper store is backed up before selection changes, and restore preserves unrelated later choices.
 
+Video sinks use immediate presentation without a separate control timebase. Interrupted or blocked render queues recover while retaining the last image and playback position. Returning to the desktop also reconnects the existing host layer.
+
 Each remote context has one host. The extension decodes a frame once into an IOSurface-backed pixel buffer and feeds separate sample-buffer display layers for the wallpaper provider and desktop window. The desktop window uses an explicitly sized child layer and can cover Finder's icons without changing Finder preferences. It remains ordered during the lock transition so icons do not flash before macOS hides user-session windows. The library uses static previews.
 
 ## Tests
@@ -74,6 +76,8 @@ Each remote context has one host. The extension decodes a frame once into an IOS
 ```
 
 Tests generate original GIF/HEVC fixtures locally. They check GIF timing, thumbnails, HEVC passthrough, battery frame-rate reduction, invalid-file handling, folder watching, duplicate prevention, persistence and safe wallpaper-store transforms. They do not change the current system wallpaper.
+
+The native renderer test briefly shows a small temporary preview. It runs repeated loops, hides and restores the preview, purges the displayed image while paused, and verifies that colored pixels return before playback resumes. It skips this GUI check when no WindowServer display is available.
 
 For an isolated UI preview:
 

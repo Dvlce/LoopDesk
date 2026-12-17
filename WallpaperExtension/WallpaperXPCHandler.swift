@@ -133,7 +133,10 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
     func update(withId id: Any?, request: Any?, reply: @escaping (Error?) -> Void) {
         let mode = request.flatMap { property("presentationMode", in: $0) }.map(caseName)
         DispatchQueue.main.async {
-            if let mode { SurfaceState.mode = mode.lowercased() }
+            if let mode, SurfaceState.mode != mode.lowercased() {
+                SurfaceState.mode = mode.lowercased()
+                for item in Self.surfaces.values { item.video.restoreSurfaces() }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { Self.refresh() }
         }
         reply(nil)

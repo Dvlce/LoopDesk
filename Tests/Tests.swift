@@ -3,6 +3,22 @@ import AppKit
 
 @main struct Tests {
     static func main() throws {
+        var healthy = SinkRecovery()
+        for frame in 0..<1200 {
+            precondition(!healthy.needsRecovery(at: Double(frame) / 120, ready: true, requiresFlush: false))
+        }
+        var blocked = SinkRecovery()
+        var resets = 0
+        for frame in 0..<360 {
+            if blocked.needsRecovery(at: Double(frame) / 120, ready: false, requiresFlush: false) {
+                resets += 1
+            }
+        }
+        precondition(resets >= 2 && resets <= 3, "Backpressure must recover without a per-frame flush loop")
+        var interrupted = SinkRecovery()
+        precondition(interrupted.needsRecovery(at: 0, ready: true, requiresFlush: true))
+        precondition(!interrupted.needsRecovery(at: 0.1, ready: true, requiresFlush: true))
+        precondition(interrupted.needsRecovery(at: 1.1, ready: true, requiresFlush: true))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(
             "LoopDeskTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

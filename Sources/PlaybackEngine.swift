@@ -68,7 +68,7 @@ final class PlaybackEngine: ObservableObject {
         }
         stopped = false
         update()
-        let legacyRenderer = !native.isEmpty && native["rendererVersion"] as? Int != 2
+        let legacyRenderer = !native.isEmpty && native["rendererVersion"] as? Int != 3
         guard !noWallpaper, store.selected != nil, !registration.isSelected() || legacyRenderer, !installing
         else { return }
         installing = true
@@ -187,22 +187,23 @@ final class PlaybackEngine: ObservableObject {
             window.ignoresMouseEvents = true
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
             desktop = window
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(desktopVisibilityChanged),
+                name: NSWindow.didChangeOcclusionStateNotification, object: window)
         }
         if ready, contextID != 0, let type = NSClassFromString("CALayerHost") as? CALayer.Type {
             if hostedContextID != contextID {
-                hostedLayer?.removeFromSuperlayer()
-                let layer = type.init()
+                let layer = hostedLayer ?? type.init()
                 layer.setValue(NSNumber(value: contextID), forKey: "contextId")
                 layer.frame = desktop?.contentView?.bounds ?? .zero
                 layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-                desktop?.contentView?.layer?.addSublayer(layer)
+                if layer.superlayer == nil { desktop?.contentView?.layer?.addSublayer(layer) }
                 hostedLayer = layer
                 hostedContextID = contextID
             }
+            hostedLayer?.isHidden = false
         } else if let image = NSImage(contentsOf: poster) {
-            hostedLayer?.removeFromSuperlayer()
-            hostedLayer = nil
-            hostedContextID = 0
+            hostedLayer?.isHidden = true
             desktop?.contentView?.layer?.contentsGravity = .resizeAspectFill
             desktop?.contentView?.layer?.contents = image.cgImage(
                 forProposedRect: nil, context: nil, hints: nil)
@@ -223,6 +224,17 @@ final class PlaybackEngine: ObservableObject {
             "contextID": hostedContextID, "visible": desktop?.isVisible ?? false,
         ]
     }
+    private func refreshHost() {
+        guard !locked, let hostedLayer, hostedContextID != 0, !hostedLayer.isHidden else { return }
+        hostedLayer.setValue(NSNumber(value: 0), forKey: "contextId")
+        CATransaction.flush()
+        hostedLayer.setValue(NSNumber(value: hostedContextID), forKey: "contextId")
+        hostedLayer.setNeedsDisplay()
+        CATransaction.flush()
+    }
+    @objc private func desktopVisibilityChanged() {
+        if desktop?.occlusionState.contains(.visible) == true { refreshHost() }
+    }
     @objc private func screenLock() {
         locked = true
         update()
@@ -230,6 +242,7 @@ final class PlaybackEngine: ObservableObject {
     @objc private func screenUnlock() {
         locked = false
         update()
+        refreshHost()
     }
     @objc private func sleep() {
         sleeping = true
@@ -238,6 +251,7 @@ final class PlaybackEngine: ObservableObject {
     @objc private func wake() {
         sleeping = false
         update()
+        refreshHost()
     }
     static func batteryPower() -> Bool {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
