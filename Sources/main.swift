@@ -232,7 +232,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             "progress": store.progress, "selected": store.selected?.title ?? "",
             "error": store.errorMessage ?? "", "noWallpaper": engine.noWallpaper, "ready": engine.ready,
             "contextID": engine.contextID, "playing": engine.playing, "library": store.paths.library.path,
-            "status": engine.status,
+            "status": engine.status, "desktopHost": engine.hostDiagnostics,
         ]
         if let data = try? JSONSerialization.data(
             withJSONObject: value, options: [.prettyPrinted, .sortedKeys])
@@ -242,9 +242,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 let application = NSApplication.shared
-if NSRunningApplication.runningApplications(withBundleIdentifier: LoopDesk.bundleID).contains(where: {
-    $0.processIdentifier != getpid() && kill($0.processIdentifier, 0) == 0
-}) {
+let isolatedPreview = CommandLine.arguments.contains("--no-wallpaper") && argument("--data-root") != nil
+if !isolatedPreview
+    && NSRunningApplication.runningApplications(withBundleIdentifier: LoopDesk.bundleID).contains(where: {
+        $0.processIdentifier != getpid() && kill($0.processIdentifier, 0) == 0
+    })
+{
     NSWorkspace.shared.openApplication(
         at: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
     exit(0)

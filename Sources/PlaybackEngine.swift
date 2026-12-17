@@ -15,6 +15,9 @@ final class PlaybackEngine: ObservableObject {
     private let store: LibraryStore
     private let server = LocalServer()
     private let registration: WallpaperRegistration
+    private var desktop: NSWindow?
+    private var hostedLayer: CALayer?
+    private var hostedContextID: UInt32 = 0
     private var timer: Timer?
     private var locked = false
     private var sleeping = false
@@ -50,6 +53,9 @@ final class PlaybackEngine: ObservableObject {
             self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
         workspace.addObserver(
             self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(layout), name: NSApplication.didChangeScreenParametersNotification,
+            object: nil)
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.update() }
         timer?.tolerance = 0.5
         if let timer { RunLoop.main.add(timer, forMode: .common) }
@@ -62,7 +68,9 @@ final class PlaybackEngine: ObservableObject {
         }
         stopped = false
         update()
-        guard !noWallpaper, store.selected != nil, !registration.isSelected(), !installing else { return }
+        let legacyRenderer = !native.isEmpty && native["rendererVersion"] as? Int != 2
+        guard !noWallpaper, store.selected != nil, !registration.isSelected() || legacyRenderer, !installing
+        else { return }
         installing = true
         status = tr("connecting")
         registration.install { [weak self] result in
@@ -83,17 +91,21 @@ final class PlaybackEngine: ObservableObject {
         let pause =
             pref.paused || sleeping || ProcessInfo.processInfo.isLowPowerModeEnabled || thermal == .serious
             || thermal == .critical
-        let visible = !desktopCovered()
+        let visible = !pref.pauseWhenCovered || !desktopCovered()
         var assets: [String: URL] = [:]
         var control: [String: Any] = [
             "running": !stopped && store.selected != nil, "globalPause": pause, "desktopActive": visible,
             "locked": locked, "playbackRate": pref.speed, "fit": pref.fit,
+            "maxFPS": onBattery ? pref.fpsBattery : pref.fpsAC,
         ]
         if let entry = store.selected {
             let variant = onBattery && pref.batterySaver && entry.batteryFile != nil
-            let token = "\(entry.id.uuidString)-\(variant ? "battery":"main")"
+            let cap = onBattery ? pref.fpsBattery : pref.fpsAC
+            let video = store.playable(entry, battery: variant, maxFPS: cap)
+            let capped = video.lastPathComponent.hasPrefix(entry.id.uuidString + "-cap-")
+            let token = "\(entry.id.uuidString)-\(variant ? "battery":"main")" + (capped ? "-fps\(cap)" : "")
             let path = "/media/\(token).mov"
-            assets[path] = store.playable(entry, battery: variant)
+            assets[path] = video
             let poster = "/poster/\(entry.id.uuidString).png"
             assets[poster] = store.thumbnail(entry)
             control["identity"] = token + ".mov"
@@ -106,11 +118,13 @@ final class PlaybackEngine: ObservableObject {
             let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         {
             native = value
-            let nextReady = value["videoReady"] as? Bool ?? false
-            let nextPlaying = value["playing"] as? Bool ?? false
+            let fresh = Date().timeIntervalSince1970 - (value["updated"] as? Double ?? 0) < 10
+            let alive = (value["pid"] as? Int32).map { kill($0, 0) == 0 } ?? false
+            let nextReady = fresh && alive && (value["videoReady"] as? Bool ?? false)
+            let nextPlaying = nextReady && (value["playing"] as? Bool ?? false)
             if ready != nextReady { ready = nextReady }
             if playing != nextPlaying { playing = nextPlaying }
-            if ready, let id = value["contextID"] as? NSNumber, contextID != id.uint32Value {
+            if ready, let id = value["desktopContextID"] as? NSNumber, contextID != id.uint32Value {
                 contextID = id.uint32Value
             }
             if let errors = value["errors"] as? [String], !errors.isEmpty {
@@ -138,10 +152,17 @@ final class PlaybackEngine: ObservableObject {
             nextStatus = tr("playing")
         }
         if status != nextStatus { status = nextStatus }
+        if !noWallpaper, !stopped, let selected = store.selected {
+            attachDesktop(poster: store.thumbnail(selected))
+            // Keep the icon cover ordered during the transition. macOS hides user-session
+            // windows at lock completion; ordering it out early exposes Finder's icons.
+            if !locked { layout() }
+        }
     }
     func stop() {
         stopped = true
         server.update(control: ["running": false, "globalPause": true], assets: [:])
+        desktop?.orderOut(nil)
     }
     func restore() {
         do {
@@ -152,6 +173,55 @@ final class PlaybackEngine: ObservableObject {
             store.errorMessage = Strings.error(
                 error.localizedDescription, language: store.document.preferences.language)
         }
+    }
+    private func attachDesktop(poster: URL) {
+        if desktop == nil {
+            let window = NSWindow(
+                contentRect: NSScreen.main!.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = NSView()
+            window.contentView?.wantsLayer = true
+            window.isReleasedWhenClosed = false
+            window.isOpaque = true
+            window.backgroundColor = .black
+            window.hasShadow = false
+            window.ignoresMouseEvents = true
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+            desktop = window
+        }
+        if ready, contextID != 0, let type = NSClassFromString("CALayerHost") as? CALayer.Type {
+            if hostedContextID != contextID {
+                hostedLayer?.removeFromSuperlayer()
+                let layer = type.init()
+                layer.setValue(NSNumber(value: contextID), forKey: "contextId")
+                layer.frame = desktop?.contentView?.bounds ?? .zero
+                layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+                desktop?.contentView?.layer?.addSublayer(layer)
+                hostedLayer = layer
+                hostedContextID = contextID
+            }
+        } else if let image = NSImage(contentsOf: poster) {
+            hostedLayer?.removeFromSuperlayer()
+            hostedLayer = nil
+            hostedContextID = 0
+            desktop?.contentView?.layer?.contentsGravity = .resizeAspectFill
+            desktop?.contentView?.layer?.contents = image.cgImage(
+                forProposedRect: nil, context: nil, hints: nil)
+        }
+    }
+    @objc private func layout() {
+        guard let desktop, !locked, !stopped else { return }
+        let key: CGWindowLevelKey = store.document.preferences.hideIcons ? .desktopIconWindow : .desktopWindow
+        desktop.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(key)) + 1)
+        desktop.setFrame(NSScreen.main!.frame, display: true)
+        hostedLayer?.frame = desktop.contentView?.bounds ?? .zero
+        desktop.orderBack(nil)
+    }
+    var hostDiagnostics: [String: Any] {
+        [
+            "bounds": NSStringFromRect(hostedLayer?.bounds ?? .zero),
+            "frame": NSStringFromRect(hostedLayer?.frame ?? .zero),
+            "contextID": hostedContextID, "visible": desktop?.isVisible ?? false,
+        ]
     }
     @objc private func screenLock() {
         locked = true

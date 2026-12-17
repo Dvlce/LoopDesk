@@ -8,6 +8,10 @@ final class LibraryStore: ObservableObject {
     @Published var progress = 0.0
     @Published var importName = ""
     @Published var errorMessage: String?
+    @Published var optimizingFPS = false
+    private var variantsInProgress = Set<String>()
+    private var failedVariants = Set<String>()
+    private var desiredVariant = ""
     var onChange: (() -> Void)?
     private var watcher: DirectoryWatcher?
     private var pending: [(URL, URL?, String?, Bool)] = []
@@ -195,6 +199,22 @@ final class LibraryStore: ObservableObject {
         save()
         onChange?()
     }
+    func setPauseWhenCovered(_ value: Bool) {
+        document.preferences.pauseWhenCovered = value
+        save()
+        onChange?()
+    }
+    func setHideIcons(_ value: Bool) {
+        document.preferences.hideIcons = value
+        save()
+        onChange?()
+    }
+    func setFPS(_ value: Int, battery: Bool) {
+        guard [15, 24, 30, 60, 120].contains(value) else { return }
+        if battery { document.preferences.fpsBattery = value } else { document.preferences.fpsAC = value }
+        save()
+        onChange?()
+    }
     func remove(_ entry: Wallpaper) {
         let source = paths.library.appendingPathComponent(entry.sourceName)
         NSWorkspace.shared.recycle([source]) { [weak self] _, error in
@@ -213,7 +233,46 @@ final class LibraryStore: ObservableObject {
             }
         }
     }
-    func playable(_ entry: Wallpaper, battery: Bool) -> URL {
+    func playable(_ entry: Wallpaper, battery: Bool, maxFPS: Int? = nil) -> URL {
+        let source = originalPlayable(entry, battery: battery)
+        guard let maxFPS,
+            Double(maxFPS) + 0.1 < (battery && entry.batteryFile != nil ? min(60, entry.fps) : entry.fps)
+        else {
+            desiredVariant = ""
+            return source
+        }
+        let name = "\(entry.id.uuidString)-cap-\(maxFPS)-\(battery ? "battery" : "main").mov"
+        let destination = paths.cache.appendingPathComponent(name)
+        desiredVariant = name
+        if FileManager.default.fileExists(atPath: destination.path) { return destination }
+        if !variantsInProgress.contains(name), !failedVariants.contains(name) {
+            variantsInProgress.insert(name)
+            optimizingFPS = true
+            queue.asyncAfter(deadline: .now() + 0.8) {
+                let wanted = DispatchQueue.main.sync { self.desiredVariant == name }
+                var failure: Error?
+                if wanted {
+                    do {
+                        try MediaImporter.cappedVariant(
+                            source, to: destination, fps: maxFPS, maxDimension: max(entry.width, entry.height)
+                        )
+                    } catch { failure = error }
+                }
+                DispatchQueue.main.async {
+                    self.variantsInProgress.remove(name)
+                    self.optimizingFPS = !self.variantsInProgress.isEmpty
+                    if let failure {
+                        self.failedVariants.insert(name)
+                        self.errorMessage = Strings.error(
+                            failure.localizedDescription, language: self.document.preferences.language)
+                    }
+                    self.onChange?()
+                }
+            }
+        }
+        return source
+    }
+    private func originalPlayable(_ entry: Wallpaper, battery: Bool) -> URL {
         if battery, let file = entry.batteryFile { return paths.cache.appendingPathComponent(file) }
         if entry.fileName.hasPrefix("cache/") {
             return paths.cache.appendingPathComponent(String(entry.fileName.dropFirst(6)))

@@ -16,6 +16,14 @@ private func caseName(_ value: Any) -> String {
     let mirror = Mirror(reflecting: value)
     return (mirror.displayStyle == .enum ? mirror.children.first?.label : nil) ?? String(describing: value)
 }
+private func wallpaperIdentity(_ value: Any?, depth: Int = 0) -> String? {
+    guard let value, depth < 8 else { return nil }
+    if let id = value as? UUID { return id.uuidString }
+    for child in Mirror(reflecting: value).children {
+        if let found = wallpaperIdentity(child.value, depth: depth + 1) { return found }
+    }
+    return nil
+}
 enum SurfaceState {
     static var locked = false
     static var mode = "default"
@@ -27,7 +35,9 @@ private final class RemoteSurface {
     let video: VideoSurface
     let session: URLSession
     private var timer: Timer?
-    init?(size: CGSize, scale: CGFloat, preview: Bool) {
+    private static var streams: [UInt32: VideoSurface] = [:]
+    private static var appContexts: [UInt32: CAContext] = [:]
+    init?(size: CGSize, scale: CGFloat, preview: Bool, display: UInt32) {
         guard let context = CAContext.remoteContext() as? CAContext, context.contextId != 0 else {
             return nil
         }
@@ -40,11 +50,30 @@ private final class RemoteSurface {
         config.httpMaximumConnectionsPerHost = 1
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: config)
-        video = VideoSurface(
-            root: root, contextID: context.contextId, session: session, control: ["running": false])
+        let ownsStream: Bool
+        if let shared = Self.streams[display] {
+            video = shared
+            shared.attach(root: root, contextID: context.contextId)
+            ownsStream = false
+        } else {
+            video = VideoSurface(
+                root: root, contextID: context.contextId, session: session, control: ["running": false])
+            Self.streams[display] = video
+            ownsStream = true
+            if let appContext = CAContext.remoteContext() as? CAContext, appContext.contextId != 0 {
+                let appRoot = CALayer()
+                appRoot.frame = root.bounds
+                appRoot.contentsScale = scale
+                appRoot.backgroundColor = NSColor.black.cgColor
+                video.attach(root: appRoot, contextID: appContext.contextId)
+                appContext.layer = appRoot
+                Self.appContexts[display] = appContext
+                video.desktopContextID = appContext.contextId
+            }
+        }
         context.layer = root
         CATransaction.flush()
-        if !preview {
+        if ownsStream {
             video.refresh()
             timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
                 self?.video.refresh()
@@ -83,10 +112,12 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
             let scale = request.flatMap { property("scaleFactor", in: $0) as? CGFloat } ?? 1
             let display = request.flatMap { property("directDisplayID", in: $0) as? UInt32 } ?? 0
             let preview = request.flatMap { property("isPreview", in: $0) as? Bool } ?? false
-            let key = "\(display)-\(preview)"
+            let key = "\(display)-\(preview)-\(wallpaperIdentity(id) ?? "fallback")"
             if let cached = Self.surfaces[key] {
                 self.surface = cached
-            } else if let created = RemoteSurface(size: size, scale: scale, preview: preview) {
+            } else if let created = RemoteSurface(
+                size: size, scale: scale, preview: preview, display: display)
+            {
                 Self.surfaces[key] = created
                 self.surface = created
             }

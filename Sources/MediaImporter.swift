@@ -13,6 +13,13 @@ struct ImportedMedia {
     let format: String
 }
 enum MediaImporter {
+    static func cappedVariant(_ source: URL, to destination: URL, fps: Int, maxDimension: Int) throws {
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return }
+        let temporary = destination.deletingLastPathComponent().appendingPathComponent("\(UUID()).mov")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try export(AVURLAsset(url: source), to: temporary, fps: Double(fps), maxWidth: maxDimension)
+        try FileManager.default.moveItem(at: temporary, to: destination)
+    }
     static let extensions: Set<String> = ["gif", "mov", "mp4", "m4v", "hevc"]
     static func prepare(
         _ source: URL, id: UUID, paths: AppPaths, battery: URL? = nil, progress: @escaping (Double) -> Void

@@ -97,6 +97,27 @@ struct LibraryView: View {
                 }
                 Text(engine.status).font(.system(size: 10)).foregroundStyle(Ink.muted).fixedSize(
                     horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("FPS").foregroundStyle(Ink.muted)
+                        Spacer()
+                        fpsPicker(battery: engine.onBattery).labelsHidden().frame(width: 80)
+                    }
+                    HStack {
+                        Text(tr("speed")).foregroundStyle(Ink.muted)
+                        Spacer()
+                        Menu("\(Int(store.document.preferences.speed * 100))%") {
+                            ForEach([1.0, 0.75, 0.5, 0.25], id: \.self) { speed in
+                                Button("\(Int(speed * 100))%") { store.setSpeed(speed) }
+                            }
+                        }.frame(width: 80)
+                    }
+                    Toggle(
+                        tr("hideIcons"),
+                        isOn: Binding(get: { store.document.preferences.hideIcons }, set: store.setHideIcons)
+                    )
+                    .toggleStyle(.checkbox).tint(Ink.accent)
+                }.font(.system(size: 10))
                 if store.selected != nil {
                     Button(action: store.togglePause) {
                         Label(
@@ -168,7 +189,7 @@ struct LibraryView: View {
                 HStack(spacing: 7) {
                     badge(entry.format)
                     badge(
-                        "\(Int((engine.onBattery && store.document.preferences.batterySaver && entry.batteryFile != nil ? min(60,entry.fps):entry.fps).rounded())) FPS"
+                        "\(Int(min(entry.fps, Double(engine.onBattery ? store.document.preferences.fpsBattery : store.document.preferences.fpsAC), engine.onBattery && store.document.preferences.batterySaver && entry.batteryFile != nil ? 60 : 120).rounded())) FPS"
                     )
                 }
                 Text("\(duration(entry.duration)) · \(tr("loop")) · \(tr("muted"))").font(.system(size: 11))
@@ -315,12 +336,27 @@ struct LibraryView: View {
                     }
                 }
             }
+            VStack(alignment: .leading, spacing: 12) {
+                Text(tr("fps")).font(.system(size: 17, weight: .semibold))
+                fpsPicker(battery: false).frame(maxWidth: 350)
+                fpsPicker(battery: true).frame(maxWidth: 350)
+                Text(tr("fpsHint")).font(.system(size: 11)).foregroundStyle(Ink.muted)
+                if store.optimizingFPS {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text(tr("preparingFPS")).font(.system(size: 11))
+                    }
+                }
+            }
             Divider().overlay(.white.opacity(0.05))
             VStack(alignment: .leading, spacing: 15) {
                 Text(tr("desktop")).font(.system(size: 17, weight: .semibold))
                 Toggle(
                     tr("fit"),
                     isOn: Binding(get: { store.document.preferences.fit }, set: store.setFit))
+                Toggle(
+                    tr("hideIcons"),
+                    isOn: Binding(get: { store.document.preferences.hideIcons }, set: store.setHideIcons))
             }.font(.system(size: 12)).tint(Ink.accent)
             Divider().overlay(.white.opacity(0.05))
             VStack(alignment: .leading, spacing: 12) {
@@ -330,6 +366,11 @@ struct LibraryView: View {
                     isOn: Binding(
                         get: { store.document.preferences.batterySaver }, set: store.setBatterySaver)
                 ).font(.system(size: 12)).tint(Ink.accent)
+                Toggle(
+                    tr("pauseCovered"),
+                    isOn: Binding(
+                        get: { store.document.preferences.pauseWhenCovered }, set: store.setPauseWhenCovered)
+                ).font(.system(size: 12)).tint(Ink.accent)
                 Text(
                     tr("pauseHint")
                 ).font(.system(size: 11)).foregroundStyle(Ink.muted).fixedSize(
@@ -338,6 +379,16 @@ struct LibraryView: View {
             Button(tr("restore")) { engine.restore() }.buttonStyle(.bordered)
         }.padding(25).frame(maxWidth: .infinity, alignment: .leading).background(
             Ink.panel, in: RoundedRectangle(cornerRadius: 18))
+    }
+    private func fpsPicker(battery: Bool) -> some View {
+        Picker(
+            tr(battery ? "battery" : "ac"),
+            selection: Binding(
+                get: { battery ? store.document.preferences.fpsBattery : store.document.preferences.fpsAC },
+                set: { store.setFPS($0, battery: battery) })
+        ) {
+            ForEach([15, 24, 30, 60, 120], id: \.self) { fps in Text("\(fps)").tag(fps) }
+        }.pickerStyle(.menu)
     }
     private var guide: some View {
         VStack(alignment: .leading, spacing: 26) {

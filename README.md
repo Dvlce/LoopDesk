@@ -12,17 +12,19 @@ Import a file, select it in the library, and use it as your wallpaper.
 - Creates `~/Movies/LoopDesk` automatically and watches it for new GIFs and videos.
 - Prepares GIFs as local HEVC video once, preserving their frame delays.
 - Plays HEVC directly and prepares other supported MOV/MP4 videos for native playback.
-- Uses the same remote video surface for the desktop and lock-screen provider, per display.
-- Offers pause, speed controls, fill/fit and launch at login.
+- Uses one native decoder per display, with separate remote surfaces for the desktop and lock screen.
+- Offers pause, speed controls, fill/fit, hidden desktop icons and launch at login.
+- Selectable 15, 24, 30, 60 or 120 FPS limits for power adapter and battery. Lower limits prepare reusable HEVC variants without changing playback speed or the original file.
+- FPS, speed, pause and desktop icon controls are available in the left sidebar.
 - Creates a lower-load version for high-frame-rate or large videos, capped at 60 FPS for battery use.
-- Pauses when covered, asleep, too hot or in macOS Low Power Mode. The library uses static previews.
+- Pauses when asleep, too hot or in macOS Low Power Mode. Pausing when covered is optional in Settings and off by default. The library uses static previews.
 - Keeps your files and library on your Mac. No accounts, analytics or cloud rendering.
 
 The interface supports **English and Italian**. Choose the language in Settings. [Italian settings screenshot](Resources/loopdesk-it.png).
 
 ## Download
 
-[LoopDesk 0.1.1 for Apple Silicon](https://github.com/Dvlce/LoopDesk/releases/download/v0.1.1/LoopDesk-0.1.1-macOS-arm64.zip)
+[LoopDesk 0.1.2 for Apple Silicon](https://github.com/Dvlce/LoopDesk/releases/download/v0.1.2/LoopDesk-0.1.2-macOS-arm64.zip)
 
 This is an experimental, ad-hoc-signed build, without Developer ID notarization. macOS may block a downloaded copy; building from source is recommended. Intel Macs can build from source, but have not been tested.
 
@@ -59,11 +61,11 @@ Existing HEVC video is reused. Conversion and creation of a battery variant can 
 - `Sources/LibraryView.swift`: SwiftUI gallery hosted by an AppKit menu bar app.
 - `Sources/PlaybackEngine.swift`: pause policy, media selection and provider registration.
 - `Sources/LocalServer.swift`: loopback-only control and an explicit allowlist of local media routes.
-- `WallpaperExtension/`: sandboxed native provider and one remote surface per display.
+- `WallpaperExtension/`: sandboxed native provider and one video decoder per display.
 
 The provider downloads a selected file over loopback once and then plays its local copy. A small control request is polled every few seconds; there is no stream of JPEG screenshots or continuously running 3D engine. The wallpaper store is backed up before selection changes, and restore preserves unrelated later choices.
 
-macOS owns the video surface. The app does not attach it to another desktop window or library preview: hosting the same remote context twice can turn the wallpaper black.
+Each remote context has one host. The extension decodes a frame once into an IOSurface-backed pixel buffer and feeds separate sample-buffer display layers for the wallpaper provider and desktop window. The desktop window uses an explicitly sized child layer and can cover Finder's icons without changing Finder preferences. It remains ordered during the lock transition so icons do not flash before macOS hides user-session windows. The library uses static previews.
 
 ## Tests
 
@@ -81,7 +83,7 @@ open -n dist/LoopDesk.app --args \
   --import "$PWD/.build/Fixtures/Aurora.gif"
 ```
 
-One app instance runs at a time; quit the regular app before starting an isolated preview.
+An isolated preview with both flags can run alongside the regular app without changing its wallpaper or library.
 
 ## Contributing
 

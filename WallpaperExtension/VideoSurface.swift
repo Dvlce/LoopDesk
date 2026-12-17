@@ -1,6 +1,28 @@
 import AVFoundation
 import AppKit
+import ObjectiveC
 import QuartzCore
+
+// Adapted from Phosphene's MIT-licensed remote video layer setup.
+private func configureRemoteVideo(_ layer: AVSampleBufferDisplayLayer) {
+    layer.isOpaque = true
+    let selector = NSSelectorFromString("_setDisallowsVideoLayerDisplayCompositing:")
+    if layer.responds(to: selector),
+        let implementation = class_getMethodImplementation(type(of: layer), selector)
+    {
+        typealias Setter = @convention(c) (AnyObject, Selector, ObjCBool) -> Void
+        unsafeBitCast(implementation, to: Setter.self)(layer, selector, true)
+    }
+    var timebase: CMTimebase?
+    if CMTimebaseCreateWithSourceClock(
+        allocator: kCFAllocatorDefault, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase)
+        == noErr, let timebase
+    {
+        CMTimebaseSetTime(timebase, time: CMClockGetTime(CMClockGetHostTimeClock()))
+        CMTimebaseSetRate(timebase, rate: 1)
+        layer.controlTimebase = timebase
+    }
+}
 
 /// Native playback on the remote surface hosted by macOS.
 /// The presentation mode never resets or seeks this player.
@@ -8,8 +30,13 @@ final class VideoSurface {
     private let root: CALayer
     private let contextID: UInt32
     private let session: URLSession
-    private let videoLayer = AVPlayerLayer()
-    private let transitionCover = CALayer()
+    private let videoLayer = AVSampleBufferDisplayLayer()
+    private var layers: [UInt32: AVSampleBufferDisplayLayer] = [:]
+    private let pump = FramePump()
+    private var frameReady = false
+    private var renderedFrames = 0
+    private var recentSamples: [CMSampleBuffer] = []
+    var desktopContextID: UInt32 = 0
     private var player: AVQueuePlayer?
     private var looper: AVPlayerLooper?
     private var localVideo: URL?
@@ -18,7 +45,6 @@ final class VideoSurface {
     private var pending = false
     private var lastControl: [String: Any] = [:]
     private var missed = 0
-    private var readyObservation: NSKeyValueObservation?
     private var itemObservation: NSKeyValueObservation?
     private var queueObservation: NSKeyValueObservation?
     private var switching = false
@@ -27,15 +53,34 @@ final class VideoSurface {
         self.root = root
         self.contextID = contextID
         self.session = session
+        configureRemoteVideo(videoLayer)
         videoLayer.frame = root.bounds
         videoLayer.contentsScale = root.contentsScale
         videoLayer.videoGravity = .resizeAspectFill
         root.addSublayer(videoLayer)
-        transitionCover.frame = root.bounds
-        transitionCover.contentsGravity = .resizeAspectFill
-        transitionCover.isHidden = true
-        root.addSublayer(transitionCover)
+        layers[contextID] = videoLayer
+        pump.onFrame = { [weak self] sample in self?.display(sample) }
         apply(control)
+    }
+    func attach(root: CALayer, contextID: UInt32) {
+        let layer = AVSampleBufferDisplayLayer()
+        configureRemoteVideo(layer)
+        layer.frame = root.bounds
+        layer.contentsScale = root.contentsScale
+        layer.videoGravity = fit ? .resizeAspect : .resizeAspectFill
+        root.addSublayer(layer)
+        layers[contextID] = layer
+        if let sample = recentSamples.last { layer.enqueue(sample) }
+    }
+    private func display(_ sample: CMSampleBuffer) {
+        recentSamples.append(sample)
+        if recentSamples.count > 3 { recentSamples.removeFirst() }
+        frameReady = true
+        renderedFrames += 1
+        for layer in layers.values {
+            if layer.status == .failed { layer.flush() }
+            if layer.isReadyForMoreMediaData { layer.enqueue(sample) }
+        }
     }
     func refresh() {
         guard !pending else { return }
@@ -50,7 +95,10 @@ final class VideoSurface {
                     self.apply(state)
                 } else {
                     self.missed += 1
-                    if self.missed > 2 { self.player?.pause() }
+                    if self.missed > 2 {
+                        self.player?.pause()
+                        self.pump.setActive(false, fps: 120)
+                    }
                     self.publish()
                 }
             }
@@ -59,8 +107,7 @@ final class VideoSurface {
     private func apply(_ state: [String: Any]) {
         lastControl = state
         let fit = state["fit"] as? Bool ?? false
-        videoLayer.videoGravity = fit ? .resizeAspect : .resizeAspectFill
-        transitionCover.contentsGravity = fit ? .resizeAspect : .resizeAspectFill
+        for layer in layers.values { layer.videoGravity = fit ? .resizeAspect : .resizeAspectFill }
         if let next = state["identity"] as? String, next != identity, !downloading,
             let text = state["videoURL"] as? String, let url = URL(string: text), url.host == "127.0.0.1",
             url.port == Int(LoopDesk.port)
@@ -111,20 +158,16 @@ final class VideoSurface {
         let rate: Float = requested.isFinite ? max(0.25, min(1, requested)) : 1
         if active, !switching, let player, abs(player.rate - rate) > 0.001 { player.rate = rate }
         if !active, player?.rate != 0 { player?.pause() }
+        pump.setActive(active && !switching, fps: (state["maxFPS"] as? Double) ?? 120)
         publish()
     }
     private func load(_ file: URL, identity: String) {
         let oldTime = player?.currentTime().seconds ?? 0
         let phase = oldTime.isFinite ? oldTime : 0
-        if let still = snapshot() {
-            transitionCover.contents = still
-            transitionCover.isHidden = false
-        }
         self.identity = identity
         localVideo = file
         switching = true
         player?.pause()
-        readyObservation?.invalidate()
         itemObservation?.invalidate()
         queueObservation?.invalidate()
         let queue = AVQueuePlayer()
@@ -134,7 +177,7 @@ final class VideoSurface {
         source.preferredForwardBufferDuration = 3
         looper = AVPlayerLooper(player: queue, templateItem: source)
         player = queue
-        videoLayer.player = queue
+        pump.attach(queue)
         queueObservation = queue.observe(\.currentItem, options: [.initial, .new]) {
             [weak self] observed, _ in
             guard let self, let item = observed.currentItem else { return }
@@ -157,7 +200,6 @@ final class VideoSurface {
                         DispatchQueue.main.async {
                             guard self.identity == identity else { return }
                             self.switching = false
-                            if self.videoLayer.isReadyForDisplay { self.transitionCover.isHidden = true }
                             self.apply(self.lastControl)
                         }
                     }
@@ -169,14 +211,8 @@ final class VideoSurface {
         generator?.requestedTimeToleranceBefore = .zero
         generator?.requestedTimeToleranceAfter = .zero
         generator?.maximumSize = CGSize(width: 1280, height: 1280)
-        readyObservation = videoLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) {
-            [weak self] _, _ in
-            DispatchQueue.main.async {
-                if let self, !self.switching && self.videoLayer.isReadyForDisplay {
-                    self.transitionCover.isHidden = true
-                }
-                self?.publish()
-            }
+        if recentSamples.isEmpty, let image = snapshot(), let sample = FramePump.sample(image) {
+            display(sample)
         }
         extensionLog("CACHED player created pid=\(getpid()) context=\(contextID) identity=\(identity)")
     }
@@ -193,26 +229,30 @@ final class VideoSurface {
     private func publish() {
         let current = player?.currentTime().seconds ?? 0
         let value: [String: Any] = [
-            "pid": getpid(), "contextID": contextID, "presentationMode": SurfaceState.mode,
+            "rendererVersion": 2,
+            "pid": getpid(), "contextID": contextID, "desktopContextID": desktopContextID,
+            "frameCount": renderedFrames, "presentationMode": SurfaceState.mode,
             "identity": identity,
-            "videoReady": videoLayer.isReadyForDisplay, "playerSeconds": current.isFinite ? current : 0,
+            "videoReady": frameReady, "playerSeconds": current.isFinite ? current : 0,
             "playbackRate": player?.rate ?? 0, "requestedPlaybackRate": lastControl["playbackRate"] ?? 1,
             "playing": (player?.rate ?? 0) > 0, "timeControlStatus": player?.timeControlStatus.rawValue ?? 0,
             "waitReason": player?.reasonForWaitingToPlay?.rawValue ?? "",
             "locked": lastControl["locked"] as? Bool ?? SurfaceState.locked,
             "surfaceWidth": root.bounds.width, "surfaceHeight": root.bounds.height,
             "videoFrame": NSStringFromRect(videoLayer.frame),
-            "videoRect": NSStringFromRect(videoLayer.videoRect),
             "videoHidden": videoLayer.isHidden, "videoOpacity": videoLayer.opacity,
             "videoAttached": videoLayer.superlayer === root,
-            "coverHidden": transitionCover.isHidden,
             "fit": lastControl["fit"] as? Bool ?? false, "asleep": CGDisplayIsAsleep(CGMainDisplayID()) != 0,
             "updated": Date().timeIntervalSince1970,
             "duration": player?.currentItem?.duration.seconds.isFinite == true
                 ? player!.currentItem!.duration.seconds : 0,
             "errors": [player?.error?.localizedDescription, looper?.error?.localizedDescription].compactMap {
                 $0
+            } + layers.values.compactMap { $0.error?.localizedDescription },
+            "layerStatuses": layers.mapValues { $0.status.rawValue }.reduce(into: [String: Int]()) {
+                $0[String($1.key)] = $1.value
             },
+            "sourceIOSurface": pump.surfaceBacked,
         ]
         if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
             let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -220,8 +260,8 @@ final class VideoSurface {
         }
     }
     deinit {
+        pump.setActive(false, fps: 120)
         player?.pause()
-        readyObservation?.invalidate()
         itemObservation?.invalidate()
         queueObservation?.invalidate()
         videoLayer.removeFromSuperlayer()

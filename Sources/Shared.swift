@@ -31,10 +31,15 @@ struct Preferences: Codable {
     var paused = false
     var fit = false
     var batterySaver = true
+    var pauseWhenCovered = false
+    var hideIcons = false
+    var fpsAC = 120
+    var fpsBattery = 60
     var language = Locale.preferredLanguages.first?.hasPrefix("it") == true ? "it" : "en"
     init() {}
     private enum CodingKeys: String, CodingKey {
-        case selected, speed, paused, fit, batterySaver, language
+        case selected, speed, paused, fit, batterySaver, pauseWhenCovered, hideIcons, fpsAC, fpsBattery,
+            language
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -43,6 +48,10 @@ struct Preferences: Codable {
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         fit = try c.decodeIfPresent(Bool.self, forKey: .fit) ?? false
         batterySaver = try c.decodeIfPresent(Bool.self, forKey: .batterySaver) ?? true
+        pauseWhenCovered = try c.decodeIfPresent(Bool.self, forKey: .pauseWhenCovered) ?? false
+        hideIcons = try c.decodeIfPresent(Bool.self, forKey: .hideIcons) ?? false
+        fpsAC = try c.decodeIfPresent(Int.self, forKey: .fpsAC) ?? 120
+        fpsBattery = try c.decodeIfPresent(Int.self, forKey: .fpsBattery) ?? 60
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? language
     }
 }

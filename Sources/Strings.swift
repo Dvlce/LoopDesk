@@ -31,9 +31,17 @@ enum Strings {
         "desktop": ("Desktop", "Desktop"), "fit": ("Adatta senza ritagliare", "Fit without cropping"),
         "power": ("Energia", "Power"),
         "batterySaver": ("Usa la versione leggera a batteria", "Use lower-load version on battery"),
+        "pauseCovered": ("Pausa quando il desktop è coperto", "Pause when the desktop is covered"),
+        "hideIcons": ("Nascondi icone", "Hide desktop icons"),
+        "fps": ("Limite FPS", "FPS limit"),
+        "preparingFPS": ("Preparazione video con limite FPS…", "Preparing frame-rate variant…"),
+        "fpsHint": (
+            "Limita i fotogrammi senza cambiare la velocità. I file con meno FPS mantengono la loro frequenza.",
+            "Caps frames without changing playback speed. Lower-FPS files keep their original frame rate."
+        ),
         "pauseHint": (
-            "Pausa automatica quando il desktop è coperto, lo schermo è spento o è attivo Risparmio energetico.",
-            "Pauses when the desktop is covered, the display is asleep or Low Power Mode is enabled."
+            "Pausa automatica a schermo spento, con Risparmio energetico o temperatura elevata.",
+            "Pauses when the display is asleep, Low Power Mode is enabled or the Mac gets too hot."
         ),
         "restore": ("Ripristina sfondo precedente", "Restore previous wallpaper"),
         "language": ("Lingua", "Language"), "login": ("Apri all’accesso", "Launch at login"),

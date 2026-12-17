@@ -15,6 +15,10 @@ import AppKit
         precondition(
             oldPreferences.speed == 0.5 && oldPreferences.paused && oldPreferences.batterySaver,
             "Adding language must preserve earlier saved preferences")
+        precondition(!oldPreferences.pauseWhenCovered, "Existing users must get visible desktop playback")
+        let coveredPreferences = try JSONDecoder().decode(
+            Preferences.self, from: Data("{\"pauseWhenCovered\":true}".utf8))
+        precondition(coveredPreferences.pauseWhenCovered, "Explicit coverage pause preference must persist")
         precondition(
             Strings.text("library", language: "en") == "Library"
                 && Strings.text("library", language: "it") == "Libreria")
@@ -39,6 +43,15 @@ import AppKit
         let battery = AVURLAsset(url: video.battery!)
         precondition(abs(battery.duration.seconds - 1) < 0.02)
         precondition(battery.tracks(withMediaType: .video).first!.nominalFrameRate <= 60.1)
+        let cappedURL = paths.cache.appendingPathComponent("cap-24.mov")
+        try MediaImporter.cappedVariant(movie, to: cappedURL, fps: 24, maxDimension: 640)
+        let capped = AVURLAsset(url: cappedURL)
+        precondition(abs(capped.duration.seconds - 1) < 0.02, "Changing FPS must preserve playback duration")
+        precondition(abs(capped.tracks(withMediaType: .video).first!.nominalFrameRate - 24) < 0.1)
+        let cappedBytes = try Data(contentsOf: cappedURL)
+        try MediaImporter.cappedVariant(movie, to: cappedURL, fps: 24, maxDimension: 640)
+        let reusedBytes = try Data(contentsOf: cappedURL)
+        precondition(reusedBytes == cappedBytes, "Prepared FPS variants must be reused")
         let invalid = paths.library.appendingPathComponent("invalid.gif")
         try Data("not a GIF".utf8).write(to: invalid)
         do {
@@ -55,6 +68,18 @@ import AppKit
         precondition(
             library.document.wallpapers.count == 1, "Folder watcher must not duplicate a copied import")
         precondition(library.selected?.id == selected, "Automatic rescan must preserve selection")
+        let current = library.selected!
+        let originalURL = library.playable(current, battery: false)
+        let originalBytes = try Data(contentsOf: originalURL)
+        _ = library.playable(current, battery: false, maxFPS: 15)
+        try wait { !library.optimizingFPS }
+        let optimizedURL = library.playable(current, battery: false, maxFPS: 15)
+        precondition(optimizedURL != originalURL, "Choosing lower FPS must prepare a separate variant")
+        let optimizedAsset = AVURLAsset(url: optimizedURL)
+        precondition(optimizedAsset.tracks(withMediaType: .video).first!.nominalFrameRate <= 15.1)
+        precondition(abs(optimizedAsset.duration.seconds - current.duration) < 0.02)
+        let untouchedBytes = try Data(contentsOf: originalURL)
+        precondition(originalBytes == untouchedBytes, "FPS conversion must preserve the original")
         try FileManager.default.copyItem(
             at: fixtures.appendingPathComponent("Iris.gif"),
             to: paths.library.appendingPathComponent("Iris.gif"))
@@ -62,6 +87,13 @@ import AppKit
         precondition(
             library.selected?.id == selected, "Adding another file must preserve the current wallpaper")
         let reloaded = try LibraryStore(paths: paths)
+        library.setFPS(24, battery: false)
+        library.setFPS(30, battery: true)
+        library.setHideIcons(true)
+        let changed = try LibraryStore(paths: paths).document.preferences
+        precondition(
+            changed.fpsAC == 24 && changed.fpsBattery == 30 && changed.hideIcons,
+            "FPS and icon settings must persist")
         precondition(
             reloaded.document.wallpapers.count == 2 && reloaded.selected?.id == selected,
             "Library and selection must persist")
