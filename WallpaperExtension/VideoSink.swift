@@ -26,7 +26,6 @@ final class VideoSink {
     private var enqueued = 0
     private var recoveries = 0
     private var lastEnqueued: TimeInterval?
-    private var firstEnqueued: TimeInterval?
 
     init(layer: AVSampleBufferDisplayLayer = AVSampleBufferDisplayLayer()) {
         self.layer = layer
@@ -66,23 +65,6 @@ final class VideoSink {
         renderer.enqueue(sample)
         enqueued += 1
         lastEnqueued = CACurrentMediaTime()
-        if firstEnqueued == nil { firstEnqueued = lastEnqueued }
-    }
-
-    func checkHealth() {
-        guard !flushing, latest != nil else { return }
-        let now = CACurrentMediaTime()
-        var empty = false
-        if #available(macOS 14.4, *), let firstEnqueued, now - firstEnqueued > 0.5 {
-            empty = layer.sampleBufferRenderer.displayedPixelBuffer() == nil
-        }
-        if health.needsRecovery(
-            at: now, ready: layer.sampleBufferRenderer.isReadyForMoreMediaData,
-            requiresFlush: empty || layer.sampleBufferRenderer.requiresFlushToResumeDecoding
-                || layer.sampleBufferRenderer.status == .failed)
-        {
-            restore()
-        }
     }
 
     func restore() {
@@ -97,7 +79,6 @@ final class VideoSink {
                     self.layer.sampleBufferRenderer.enqueue(sample)
                     self.enqueued += 1
                     self.lastEnqueued = CACurrentMediaTime()
-                    if self.firstEnqueued == nil { self.firstEnqueued = self.lastEnqueued }
                     CATransaction.flush()
                 }
             }

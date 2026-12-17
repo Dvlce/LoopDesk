@@ -143,7 +143,6 @@ final class VideoSurface {
         if !active, player?.rate != 0 { player?.pause() }
         if active && !wasActive { restoreSurfaces() }
         wasActive = active
-        for sink in sinks.values { sink.checkHealth() }
         pump.setActive(active && !switching, fps: (state["maxFPS"] as? Double) ?? 120)
         publish()
     }

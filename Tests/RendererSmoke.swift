@@ -49,7 +49,7 @@ final class RendererProbe: NSObject, NSApplicationDelegate {
             self.player.pause()
             self.pump.setActive(false, fps: 120)
             self.sink.layer.sampleBufferRenderer.flush(removingDisplayedImage: true) {
-                DispatchQueue.main.async { self.sink.checkHealth() }
+                DispatchQueue.main.async { self.sink.restore() }
             }
         }
         after(4.7) { self.restoredPausedImage = self.hasVisibleImage() }
