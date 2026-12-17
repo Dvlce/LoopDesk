@@ -1,0 +1,17 @@
+.DS_Store
+.build/
+dist/
+.build-log
+.test-log
+.install-log
+*.log
+*.mov
+*.mp4
+*.m4v
+*.hevc
+*.gif
+*.br
+*.wasm
+*.data
+*.dSYM/
+*.xcodeproj/xcuserdata/

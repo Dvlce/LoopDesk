@@ -1,0 +1,21 @@
+name: macOS build and tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build native app and extension
+        run: ./Scripts/build.sh
+      - name: Test media pipeline and library
+        run: ./Scripts/test.sh
+      - name: Package app
+        run: ditto -c -k --sequesterRsrc --keepParent dist/LoopDesk.app dist/LoopDesk-macOS.zip
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: LoopDesk-macOS
+          path: dist/LoopDesk-macOS.zip
