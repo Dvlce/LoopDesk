@@ -29,7 +29,6 @@ enum Strings {
             "Velocità di riproduzione del file selezionato.", "Playback speed of the selected file."
         ),
         "desktop": ("Desktop", "Desktop"), "fit": ("Adatta senza ritagliare", "Fit without cropping"),
-        "hideIcons": ("Nascondi icone del desktop", "Hide desktop icons"),
         "power": ("Energia", "Power"),
         "batterySaver": ("Usa la versione leggera a batteria", "Use lower-load version on battery"),
         "pauseHint": (

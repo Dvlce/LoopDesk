@@ -155,9 +155,7 @@ struct LibraryView: View {
     private func hero(_ entry: Wallpaper) -> some View {
         HStack(spacing: 22) {
             ZStack {
-                if engine.ready, engine.contextID != 0, !engine.noWallpaper {
-                    RemotePreview(contextID: engine.contextID, sourceSize: engine.surfaceSize)
-                } else if let image = NSImage(contentsOf: store.thumbnail(entry)) {
+                if let image = NSImage(contentsOf: store.thumbnail(entry)) {
                     Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
                 } else {
                     Ink.placeholder.opacity(0.25)
@@ -323,9 +321,6 @@ struct LibraryView: View {
                 Toggle(
                     tr("fit"),
                     isOn: Binding(get: { store.document.preferences.fit }, set: store.setFit))
-                Toggle(
-                    tr("hideIcons"),
-                    isOn: Binding(get: { store.document.preferences.hideIcons }, set: store.setHideIcons))
             }.font(.system(size: 12)).tint(Ink.accent)
             Divider().overlay(.white.opacity(0.05))
             VStack(alignment: .leading, spacing: 12) {
@@ -372,47 +367,5 @@ struct LibraryView: View {
             }
         }
         return !providers.isEmpty
-    }
-}
-struct RemotePreview: NSViewRepresentable {
-    let contextID: UInt32
-    let sourceSize: CGSize
-    func makeNSView(context: Context) -> HostedPreview { HostedPreview() }
-    func updateNSView(_ view: HostedPreview, context: Context) {
-        view.show(contextID: contextID, size: sourceSize)
-    }
-}
-final class HostedPreview: NSView {
-    private var hostedID: UInt32 = 0
-    private var host: CALayer?
-    private var sourceSize = CGSize(width: 1920, height: 1080)
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.masksToBounds = true
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-    func show(contextID: UInt32, size: CGSize) {
-        sourceSize = size
-        if contextID != hostedID, let type = NSClassFromString("CALayerHost") as? CALayer.Type {
-            host?.removeFromSuperlayer()
-            let item = type.init()
-            item.setValue(NSNumber(value: contextID), forKey: "contextId")
-            item.anchorPoint = .zero
-            layer?.addSublayer(item)
-            host = item
-            hostedID = contextID
-        }
-        needsLayout = true
-    }
-    override func layout() {
-        super.layout()
-        guard sourceSize.width > 0, sourceSize.height > 0, let host else { return }
-        let scale = max(bounds.width / sourceSize.width, bounds.height / sourceSize.height)
-        host.bounds = CGRect(origin: .zero, size: sourceSize)
-        host.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-        host.position = CGPoint(
-            x: (bounds.width - sourceSize.width * scale) / 2,
-            y: (bounds.height - sourceSize.height * scale) / 2)
     }
 }

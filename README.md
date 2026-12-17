@@ -13,16 +13,16 @@ Import a file, select it in the library, and use it as your wallpaper.
 - Prepares GIFs as local HEVC video once, preserving their frame delays.
 - Plays HEVC directly and prepares other supported MOV/MP4 videos for native playback.
 - Uses the same remote video surface for the desktop and lock-screen provider, per display.
-- Offers pause, speed controls, fill/fit, optional hidden desktop icons and launch at login.
+- Offers pause, speed controls, fill/fit and launch at login.
 - Creates a lower-load version for high-frame-rate or large videos, capped at 60 FPS for battery use.
-- Pauses when covered, asleep, too hot or in macOS Low Power Mode. Library preview shares the existing player.
+- Pauses when covered, asleep, too hot or in macOS Low Power Mode. The library uses static previews.
 - Keeps your files and library on your Mac. No accounts, analytics or cloud rendering.
 
 The interface supports **English and Italian**. Choose the language in Settings. [Italian settings screenshot](Resources/loopdesk-it.png).
 
 ## Download
 
-[LoopDesk 0.1.0 for Apple Silicon](https://github.com/Dvlce/LoopDesk/releases/download/v0.1.0/LoopDesk-0.1.0-macOS-arm64.zip)
+[LoopDesk 0.1.1 for Apple Silicon](https://github.com/Dvlce/LoopDesk/releases/download/v0.1.1/LoopDesk-0.1.1-macOS-arm64.zip)
 
 This is an experimental, ad-hoc-signed build, without Developer ID notarization. macOS may block a downloaded copy; building from source is recommended. Intel Macs can build from source, but have not been tested.
 
@@ -57,11 +57,13 @@ Existing HEVC video is reused. Conversion and creation of a battery variant can 
 - `Sources/LibraryStore.swift`: persistent library and folder watcher.
 - `Sources/MediaImporter.swift` and `HEVCEncoder.swift`: GIF/video preparation and thumbnails.
 - `Sources/LibraryView.swift`: SwiftUI gallery hosted by an AppKit menu bar app.
-- `Sources/PlaybackEngine.swift`: pause policy, media selection and shared desktop hosting.
+- `Sources/PlaybackEngine.swift`: pause policy, media selection and provider registration.
 - `Sources/LocalServer.swift`: loopback-only control and an explicit allowlist of local media routes.
 - `WallpaperExtension/`: sandboxed native provider and one remote surface per display.
 
 The provider downloads a selected file over loopback once and then plays its local copy. A small control request is polled every few seconds; there is no stream of JPEG screenshots or continuously running 3D engine. The wallpaper store is backed up before selection changes, and restore preserves unrelated later choices.
+
+macOS owns the video surface. The app does not attach it to another desktop window or library preview: hosting the same remote context twice can turn the wallpaper black.
 
 ## Tests
 

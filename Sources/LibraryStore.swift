@@ -195,11 +195,6 @@ final class LibraryStore: ObservableObject {
         save()
         onChange?()
     }
-    func setHideIcons(_ value: Bool) {
-        document.preferences.hideIcons = value
-        save()
-        onChange?()
-    }
     func remove(_ entry: Wallpaper) {
         let source = paths.library.appendingPathComponent(entry.sourceName)
         NSWorkspace.shared.recycle([source]) { [weak self] _, error in

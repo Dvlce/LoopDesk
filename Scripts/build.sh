@@ -19,7 +19,7 @@ python3 - "$APP" "$EXT" <<'PY'
 import plistlib,sys
 from pathlib import Path
 app,ext=map(Path,sys.argv[1:])
-base={'CFBundleInfoDictionaryVersion':'6.0','CFBundleVersion':'1','CFBundleShortVersionString':'0.1.0','LSMinimumSystemVersion':'14.0'}
+base={'CFBundleInfoDictionaryVersion':'6.0','CFBundleVersion':'2','CFBundleShortVersionString':'0.1.1','LSMinimumSystemVersion':'14.0'}
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base,CFBundleIdentifier='io.github.dvlce.LoopDesk',CFBundleName='LoopDesk',CFBundleDisplayName='LoopDesk',CFBundleExecutable='LoopDesk',CFBundlePackageType='APPL',CFBundleIconFile='LoopDesk',LSUIElement=True,NSHighResolutionCapable=True,NSAppTransportSecurity={'NSAllowsLocalNetworking':True},NSHumanReadableCopyright='LoopDesk contributors · MIT License')))
 (ext/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(base,CFBundleIdentifier='io.github.dvlce.LoopDesk.Wallpaper',CFBundleName='LoopDesk Wallpaper',CFBundleExecutable='LoopDeskWallpaper',CFBundlePackageType='XPC!',NSAppTransportSecurity={'NSAllowsLocalNetworking':True},EXAppExtensionAttributes={'EXExtensionPointIdentifier':'com.apple.wallpaper'})))
 Path('.build/Extension.entitlements').write_bytes(plistlib.dumps({'com.apple.security.app-sandbox':True,'com.apple.security.network.client':True}))

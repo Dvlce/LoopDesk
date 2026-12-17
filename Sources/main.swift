@@ -49,7 +49,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         engine = PlaybackEngine(store: store, noWallpaper: CommandLine.arguments.contains("--no-wallpaper"))
-        engine.galleryVisible = { [weak self] in self?.window?.isVisible == true && NSApp.isActive }
         store.onChange = { [weak self] in
             guard let self else { return }
             self.engine.activateSelection()

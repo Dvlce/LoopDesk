@@ -2,7 +2,7 @@ import AVFoundation
 import AppKit
 import QuartzCore
 
-/// One decoder and one remote layer for desktop, lock, and the icon-cover view.
+/// Native playback on the remote surface hosted by macOS.
 /// The presentation mode never resets or seeks this player.
 final class VideoSurface {
     private let root: CALayer
@@ -201,6 +201,11 @@ final class VideoSurface {
             "waitReason": player?.reasonForWaitingToPlay?.rawValue ?? "",
             "locked": lastControl["locked"] as? Bool ?? SurfaceState.locked,
             "surfaceWidth": root.bounds.width, "surfaceHeight": root.bounds.height,
+            "videoFrame": NSStringFromRect(videoLayer.frame),
+            "videoRect": NSStringFromRect(videoLayer.videoRect),
+            "videoHidden": videoLayer.isHidden, "videoOpacity": videoLayer.opacity,
+            "videoAttached": videoLayer.superlayer === root,
+            "coverHidden": transitionCover.isHidden,
             "fit": lastControl["fit"] as? Bool ?? false, "asleep": CGDisplayIsAsleep(CGMainDisplayID()) != 0,
             "updated": Date().timeIntervalSince1970,
             "duration": player?.currentItem?.duration.seconds.isFinite == true

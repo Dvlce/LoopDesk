@@ -29,20 +29,18 @@ struct Preferences: Codable {
     var selected: UUID?
     var speed: Double = 1
     var paused = false
-    var hideIcons = false
     var fit = false
     var batterySaver = true
     var language = Locale.preferredLanguages.first?.hasPrefix("it") == true ? "it" : "en"
     init() {}
     private enum CodingKeys: String, CodingKey {
-        case selected, speed, paused, hideIcons, fit, batterySaver, language
+        case selected, speed, paused, fit, batterySaver, language
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         selected = try c.decodeIfPresent(UUID.self, forKey: .selected)
         speed = try c.decodeIfPresent(Double.self, forKey: .speed) ?? 1
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
-        hideIcons = try c.decodeIfPresent(Bool.self, forKey: .hideIcons) ?? false
         fit = try c.decodeIfPresent(Bool.self, forKey: .fit) ?? false
         batterySaver = try c.decodeIfPresent(Bool.self, forKey: .batterySaver) ?? true
         language = try c.decodeIfPresent(String.self, forKey: .language) ?? language

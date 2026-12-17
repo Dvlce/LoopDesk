@@ -5,7 +5,6 @@ import IOKit.ps
 final class PlaybackEngine: ObservableObject {
     @Published var contextID: UInt32 = 0
     @Published var ready = false
-    @Published var surfaceSize = CGSize(width: 1920, height: 1080)
     @Published var status = Strings.text("ready")
     @Published var onBattery = false
     @Published var playing = false
@@ -13,11 +12,9 @@ final class PlaybackEngine: ObservableObject {
         Strings.text(key, language: store.document.preferences.language)
     }
     let noWallpaper: Bool
-    var galleryVisible: (() -> Bool)?
     private let store: LibraryStore
     private let server = LocalServer()
     private let registration: WallpaperRegistration
-    private var desktop: NSWindow?
     private var timer: Timer?
     private var locked = false
     private var sleeping = false
@@ -53,9 +50,6 @@ final class PlaybackEngine: ObservableObject {
             self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil)
         workspace.addObserver(
             self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(layout), name: NSApplication.didChangeScreenParametersNotification,
-            object: nil)
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.update() }
         timer?.tolerance = 0.5
         if let timer { RunLoop.main.add(timer, forMode: .common) }
@@ -89,7 +83,7 @@ final class PlaybackEngine: ObservableObject {
         let pause =
             pref.paused || sleeping || ProcessInfo.processInfo.isLowPowerModeEnabled || thermal == .serious
             || thermal == .critical
-        let visible = !(desktopCovered()) || galleryVisible?() == true
+        let visible = !desktopCovered()
         var assets: [String: URL] = [:]
         var control: [String: Any] = [
             "running": !stopped && store.selected != nil, "globalPause": pause, "desktopActive": visible,
@@ -119,10 +113,6 @@ final class PlaybackEngine: ObservableObject {
             if ready, let id = value["contextID"] as? NSNumber, contextID != id.uint32Value {
                 contextID = id.uint32Value
             }
-            let size = CGSize(
-                width: value["surfaceWidth"] as? Double ?? 1920,
-                height: value["surfaceHeight"] as? Double ?? 1080)
-            if size != surfaceSize { surfaceSize = size }
             if let errors = value["errors"] as? [String], !errors.isEmpty {
                 store.errorMessage = errors.joined(separator: "\n")
             }
@@ -148,15 +138,10 @@ final class PlaybackEngine: ObservableObject {
             nextStatus = tr("playing")
         }
         if status != nextStatus { status = nextStatus }
-        if !noWallpaper, !stopped, let selected = store.selected {
-            attachDesktop(poster: store.thumbnail(selected))
-            if locked { desktop?.orderOut(nil) } else { layout() }
-        }
     }
     func stop() {
         stopped = true
         server.update(control: ["running": false, "globalPause": true], assets: [:])
-        desktop?.orderOut(nil)
     }
     func restore() {
         do {
@@ -167,44 +152,6 @@ final class PlaybackEngine: ObservableObject {
             store.errorMessage = Strings.error(
                 error.localizedDescription, language: store.document.preferences.language)
         }
-    }
-    private func attachDesktop(poster: URL) {
-        if desktop == nil {
-            let window = NSWindow(
-                contentRect: NSScreen.main!.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = NSView()
-            window.contentView?.wantsLayer = true
-            window.isReleasedWhenClosed = false
-            window.isOpaque = true
-            window.backgroundColor = .black
-            window.hasShadow = false
-            window.ignoresMouseEvents = true
-            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
-            desktop = window
-        }
-        if ready, contextID != 0, let type = NSClassFromString("CALayerHost") as? CALayer.Type {
-            let existing = desktop?.contentView?.layer
-            let current =
-                existing?.responds(to: NSSelectorFromString("contextId")) == true
-                ? (existing?.value(forKey: "contextId") as? NSNumber)?.uint32Value : nil
-            if current != contextID {
-                let layer = type.init()
-                layer.setValue(NSNumber(value: contextID), forKey: "contextId")
-                desktop?.contentView?.layer = layer
-            }
-        } else if let image = NSImage(contentsOf: poster) {
-            let layer = CALayer()
-            layer.contentsGravity = .resizeAspectFill
-            layer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-            desktop?.contentView?.layer = layer
-        }
-    }
-    @objc private func layout() {
-        guard let desktop, !locked, !stopped else { return }
-        let key: CGWindowLevelKey = store.document.preferences.hideIcons ? .desktopIconWindow : .desktopWindow
-        desktop.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(key)) + 1)
-        desktop.setFrame(NSScreen.main!.frame, display: true)
-        desktop.orderBack(nil)
     }
     @objc private func screenLock() {
         locked = true
